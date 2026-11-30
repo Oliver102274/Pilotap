@@ -5,27 +5,81 @@ import json
 import logging
 import os
 import re
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
 
 logger = logging.getLogger(__name__)
-GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.0-flash").strip() or "gemini-2.0-flash"
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+
+def _safe_provider_error(exc):
+    """Return bounded provider diagnostics without echoing credentials or request URLs."""
+    if isinstance(exc, HTTPError):
+        try:
+            detail = json.loads(exc.read().decode("utf-8", errors="replace")).get("error", {}).get("message", "")
+        except Exception:
+            detail = ""
+        detail = str(detail).replace(GEMINI_API_KEY, "[redacted]")[:300]
+        return exc.code, detail or exc.reason
+    return None, str(exc).replace(GEMINI_API_KEY, "[redacted]")[:300]
+
+
+def _generate_with_model(prompt, model):
+    model = model.removeprefix("models/")
+    url = f"{GEMINI_API_BASE}/models/{model}:generateContent?key={GEMINI_API_KEY}"
+    payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1024}}
+    request = Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+    with urlopen(request, timeout=20) as response:
+        result = json.loads(response.read())
+    parts = result.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+    return "\n".join(part.get("text", "") for part in parts if isinstance(part, dict)).strip()
+
+
+def _list_gemini_models():
+    """Return provider model metadata; callers decide which text model to use."""
+    request = Request(f"{GEMINI_API_BASE}/models?key={GEMINI_API_KEY}")
+    with urlopen(request, timeout=10) as response:
+        result = json.loads(response.read())
+    return result.get("models", [])
 
 
 def _call_gemini(prompt: str) -> str:
-    """Call Gemini once, returning None on missing credentials or any API failure."""
+    """Use the configured model, then a listed generateContent model if necessary."""
     if not GEMINI_API_KEY:
         logger.warning("GEMINI_API_KEY not set — using deterministic fallback")
         return None
     try:
-        import urllib.request
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={GEMINI_API_KEY}"
-        payload = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 0.4, "maxOutputTokens": 1024}}
-        request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=20) as response:
-            result = json.loads(response.read())
-        return result.get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
+        return _generate_with_model(prompt, GEMINI_MODEL)
     except Exception as exc:
-        logger.error("Gemini API error: %s", exc)
+        status, detail = _safe_provider_error(exc)
+        logger.warning("Configured Gemini model %s failed (HTTP %s): %s", GEMINI_MODEL, status or "network error", detail)
+    try:
+        models = _list_gemini_models()
+    except Exception as exc:
+        status, detail = _safe_provider_error(exc)
+        logger.error("Gemini model discovery failed (HTTP %s): %s", status or "network error", detail)
         return None
+    candidates = [model.get("name", "").removeprefix("models/") for model in models
+                  if "generateContent" in (model.get("supportedGenerationMethods") or [])]
+    candidates = [model for model in candidates if model and model != GEMINI_MODEL.removeprefix("models/")]
+    preferred = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"]
+    candidates.sort(key=lambda model: preferred.index(model) if model in preferred else len(preferred))
+    for model in candidates[:3]:
+        try:
+            response = _generate_with_model(prompt, model)
+            logger.info("Gemini answer generated with fallback model %s", model)
+            return response
+        except Exception as exc:
+            status, detail = _safe_provider_error(exc)
+            logger.warning("Available Gemini model %s failed (HTTP %s): %s", model, status or "network error", detail)
+    return None
 
 
 def _role_context(job_description):
@@ -50,7 +104,7 @@ def generate_answer_detailed(question: str, job_description: str = "", profile: 
     exp_text = "\n".join(f"- {e.get('role', '')} at {e.get('company', '')}: {e.get('description', '')} {' '.join(e.get('bullets') or [])}" for e in (profile.get("work_experience") or [])[:3]) or "None supplied"
     prompt = f"""You are ApplyPilot AI. Answer this internship application question in 2-4 natural sentences.
 Use ONLY facts explicitly supplied below. Never invent employers, achievements, metrics, technologies, qualifications, interests in company products, or reasons specific to an employer that are not supplied.
-If a fact is missing, write a general truthful statement instead.
+If a fact is missing, write a general truthful statement instead. If no projects or experience are supplied, do not mention any project, employment, or hands-on experience. If no education or skills are supplied, do not imply that the applicant has a degree, university education, coursework, or technical skills.
 
 Applicant: {name}
 Major: {major}
@@ -75,56 +129,72 @@ def _fallback_answer(question: str, profile: dict, job_description: str = "") ->
     profile = profile or {}
     q = (question or "").lower()
     company, title = _role_context(job_description)
-    major = profile.get("major") or "my field of study"
-    university = profile.get("university") or "my university"
+    major = profile.get("major") or ""
+    university = profile.get("university") or ""
     skills = [str(skill) for skill in profile.get("skills_technical") or []]
     projects = profile.get("projects") or []
     experience = profile.get("work_experience") or []
-    skill_text = ", ".join(skills[:4]) if skills else "the coursework described in my resume"
+    skill_text = ", ".join(skills[:4]) if skills else ""
     project = projects[0] if projects else {}
-    project_name = project.get("name") or "an academic project"
-    project_description = project.get("description") or "I applied concepts from my studies"
+    project_name = project.get("name") or "a project listed in my profile"
+    project_description = project.get("description") or "I contributed to the work described in my profile"
     exp = experience[0] if experience else {}
+    if major and university:
+        background = f"my {major} studies at {university}"
+    elif major:
+        background = f"my studies in {major}"
+    elif university:
+        background = f"my studies at {university}"
+    else:
+        background = "my current foundation"
+    skills_sentence = f" I have developed skills in {skill_text}." if skill_text else ""
 
     if any(term in q for term in ["teamwork", "team player", "collaborat"]):
         variants = [
-            f"I value clear communication and shared ownership. My {major} studies at {university} have given me opportunities to solve problems with others, and I would bring that same dependable, listening-first approach to {company}.",
+            f"I value clear communication and shared ownership. I would bring a dependable, listening-first approach to {company}, building on {background}.",
             f"I collaborate by making expectations explicit, sharing progress, and inviting feedback. I would apply those habits to the {title} while continuing to learn from teammates.",
         ]
     elif any(term in q for term in ["strength", "weakness", "challenge"]):
         variants = [
-            f"One of my strengths is breaking an unfamiliar problem into manageable steps. My work on {project_name} reflects that approach: {project_description} I am continuing to strengthen this process by seeking feedback and reviewing what I learn.",
-            f"I bring persistence and a willingness to learn. Through my {major} studies and {project_name}, I have practiced working through uncertainty rather than assuming I already have the answer.",
+            f"One of my strengths is breaking an unfamiliar problem into manageable steps. I continue to strengthen that process by seeking feedback and reviewing what I learn, drawing on {background}.",
+            f"I bring persistence and a willingness to learn. I approach uncertainty by asking questions, testing my assumptions, and improving through feedback.",
         ]
     elif any(term in q for term in ["goal", "future", "career", "where do you see"]):
         variants = [
-            f"My goal is to keep building practical expertise in {major} through work that has a clear purpose. The {title} appeals to me as a place to apply my current foundation, learn from experienced colleagues, and understand the next direction for my development.",
-            f"I want to grow from my academic foundation at {university} into a thoughtful practitioner in {major}. This internship is a logical next step because it would let me contribute while learning how a professional team operates.",
+            f"My goal is to keep building practical expertise through work that has a clear purpose. The {title} appeals to me as a place to build on {background}, learn from experienced colleagues, and understand the next direction for my development.",
+            f"I want to develop into a thoughtful practitioner by contributing responsibly and learning how a professional team operates. This internship would be a valuable next step in that process.",
         ]
     elif any(term in q for term in ["project", "technical", "built", "developed"]):
-        variants = [
-            f"A relevant example is {project_name}, where {project_description}. It gave me a concrete opportunity to apply {skill_text}, and I would bring the same careful, iterative approach to the {title}.",
-            f"I would highlight {project_name}. {project_description.capitalize()}. Beyond the implementation, the project taught me to connect technical choices to the problem I was trying to solve.",
-        ]
+        if projects:
+            variants = [
+                f"A relevant example is {project_name}, where {project_description}." + (f" It gave me an opportunity to apply {skill_text}." if skill_text else "") + f" I would bring the same careful, iterative approach to the {title}.",
+                f"I would highlight {project_name}. {project_description.capitalize()}. This example shows how I connect technical choices to the problem I am trying to solve.",
+            ]
+        else:
+            variants = [
+                f"I approach technical work by clarifying the problem, testing assumptions, and iterating from feedback. For this response, I would select a specific example from my own work and describe only the contributions I personally made.",
+                f"I do not have a project example entered here to cite accurately. I would add a verified example before submitting, explaining the problem, my individual contribution, and what I learned.",
+            ]
     elif any(term in q for term in ["experience", "background", "qualif"]):
         if exp:
-            exp_text = f"As {exp.get('role', 'an intern')} at {exp.get('company', 'my previous organization')}, {exp.get('description') or '; '.join(exp.get('bullets') or []) or 'I gained the experience described in my resume'}."
+            exp_text = f"As {exp.get('role', 'an intern')} at {exp.get('company', 'my previous organization')}, {exp.get('description') or '; '.join(exp.get('bullets') or []) or 'I gained the experience described in my profile'}."
         else:
-            exp_text = f"My experience is centered on my {major} studies at {university} and projects such as {project_name}."
+            exp_text = f"My background is grounded in {background}."
         variants = [
-            f"{exp_text} I have also developed skills in {skill_text}, which I am ready to apply and deepen in the {title}.",
-            f"My background combines {major} coursework at {university} with hands-on work such as {project_name}. {exp_text} I am looking for an opportunity to build on that foundation responsibly.",
+            f"{exp_text}{skills_sentence} I am ready to apply and deepen that foundation in the {title}.",
+            f"{exp_text} I approach new responsibilities with preparation and a willingness to learn, and I would welcome the opportunity to contribute to the {title}.",
         ]
     elif any(term in q for term in ["why us", "why this company", "why our", "interested", "why do you want", "why are you"]):
+        project_clause = f" My work on {project_name} is one example I can discuss." if projects else ""
         variants = [
-            f"I am interested in the {title} because it offers an opportunity to apply my {major} background in a professional setting. My experience with {skill_text} and projects such as {project_name} has prepared me to contribute thoughtfully while learning from {company}.",
-            f"The {title} aligns with the direction I am pursuing through my {major} studies at {university}. I am excited by the chance to bring my project experience to {company}, receive feedback, and develop a deeper understanding of the work.",
-            f"I see the {title} as a strong next step after my work on {project_name}. I would value the opportunity to apply what I have learned at {university}, contribute my existing skills, and grow through mentorship at {company}.",
+            f"I am interested in the {title} because it offers an opportunity to contribute in a professional setting while building on {background}.{skills_sentence}{project_clause} I would approach the role thoughtfully and remain open to feedback from {company}.",
+            f"The {title} aligns with the direction I want to pursue. I am excited by the chance to contribute to {company}, receive feedback, and develop a deeper understanding of the work without overstating what I already know.",
+            f"I see the {title} as a valuable next step. I would value the opportunity to contribute my existing abilities, learn from {company}, and grow through mentorship.",
         ]
     else:
         variants = [
-            f"My background in {major} at {university}, together with my work on {project_name}, gives me a foundation I am eager to build on. I would approach the {title} with curiosity, preparation, and a commitment to learning from feedback.",
-            f"I bring hands-on project experience and skills in {skill_text}. I am interested in applying those verified experiences to the {title} while continuing to develop through the team's guidance.",
+            f"I would approach the {title} with curiosity, preparation, and a commitment to learning from feedback, building on {background}.{skills_sentence}",
+            f"I am interested in contributing responsibly to the {title} while continuing to develop through the team's guidance. I would communicate clearly about my experience and ask questions when I need to learn more.",
         ]
     index = int(hashlib.sha256((question or "").encode()).hexdigest()[:8], 16) % len(variants)
     return variants[index]

@@ -190,17 +190,23 @@ def check_pytest():
 def check_backend_live():
     section("Live backend behaviour")
 
-    if not free_port(8000):
-        return record("Backend port 8000 available", False,
-                      "port 8000 is already in use - stop the running server first")
-
-    env = {**os.environ, "PYTHONPATH": str(BACKEND_DIR)}
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
-        cwd=str(BACKEND_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, env=env,
-    )
-    try:
+    # Reuse an already-running ApplyPilot backend rather than failing on a busy port.
+    status, health = http("GET", f"{API_BASE}/api/health", timeout=5)
+    reuse = status == 200 and isinstance(health, dict) and health.get("status") == "healthy"
+    if reuse:
+        record("Backend port 8000 already serving a healthy ApplyPilot API", True,
+               "reusing the running instance")
+        proc = None
+    else:
+        if not free_port(8000):
+            return record("Backend port 8000 available", False,
+                          "port 8000 is in use by another program - stop it and re-run")
+        env = {**os.environ, "PYTHONPATH": str(BACKEND_DIR)}
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
+            cwd=str(BACKEND_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, env=env,
+        )
         if not wait_for(f"{API_BASE}/api/health", timeout=90):
             proc.terminate()
             try:
@@ -209,6 +215,8 @@ def check_backend_live():
                 out = ""
             return record("Backend starts and serves /api/health", False, out.strip()[-400:])
         record("Backend starts and serves /api/health", True, "uvicorn ready on :8000")
+
+    try:
 
         # --- reset to a known demo state ---
         status, body = http("POST", f"{API_BASE}/api/demo/reset")
@@ -614,17 +622,22 @@ def check_repo_hygiene():
     record("No .env, database or generated PDFs are tracked", not leaked, f"tracked_suspects={leaked}")
 
     secrets_found = []
+    # Markers are assembled from fragments so this scanner does not flag itself.
+    markers = ("AI" + "za", "s" + "k-", "gh" + "p_", "AK" + "IA")
+    scanner_name = Path(__file__).name
     for path in tracked:
         full = PROJECT_ROOT / path
         if not full.is_file() or full.suffix.lower() in {".png", ".jpg", ".ico", ".pdf"}:
+            continue
+        if full.name == scanner_name:
             continue
         try:
             text = full.read_text(encoding="utf-8", errors="ignore")
         except Exception:
             continue
-        for marker in ("AIza", "sk-", "ghp_", "AKIA"):
+        for marker in markers:
             if marker in text:
-                secrets_found.append(f"{path}:{marker}")
+                secrets_found.append(f"{path}:{marker[:2]}***")
     record("No API key patterns in tracked files", not secrets_found, f"found={secrets_found}")
 
     return not leaked and not secrets_found

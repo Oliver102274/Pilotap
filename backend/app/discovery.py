@@ -150,6 +150,8 @@ GREENHOUSE_BOARDS = [
     ("OpenAI", "openai"),
     ("Tesla", "tesla"),
     ("Datadog", "datadog"),
+    ("ENFOS", "enfos"),
+    ("DoorDash USA", "doordashusa"),
 ]
 
 LEVER_BOARDS = [
@@ -245,8 +247,8 @@ def _normalize_location(raw: str) -> str:
 
 
 def _fetch_greenhouse(company: str, board: str) -> list:
-    """Greenhouse public job board API: /boards/{board}/jobs?content=true"""
-    payload = _http_get_json(f"https://boards.greenhouse.io/{board}/jobs?content=true")
+    """Greenhouse public job board API: /v1/boards/{board}/jobs?content=true"""
+    payload = _http_get_json(f"https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true")
     if not isinstance(payload, dict):
         return []
     results = []
@@ -297,11 +299,11 @@ def _fetch_lever(company: str, board: str) -> list:
 
 
 def _fetch_ashby(company: str, board: str) -> list:
-    """Ashby public postings API: /api/non-user-graphql?op=GetJobs"""
-    payload = _http_get_json(f"https://jobs.ashbyhq.com/api/non-user-graphql?op=GetJobs&organization={board}")
+    """Ashby public postings API: /posting-api/job-board/{board}"""
+    payload = _http_get_json(f"https://api.ashbyhq.com/posting-api/job-board/{board}")
     if not isinstance(payload, dict):
         return []
-    jobs = (payload.get("data") or {}).get("jobs") or []
+    jobs = payload.get("jobs") or []
     results = []
     for job in jobs:
         title = job.get("title", "")

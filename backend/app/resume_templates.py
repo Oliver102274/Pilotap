@@ -72,7 +72,6 @@ def recommend_template(internship: dict, profile: dict) -> dict:
         title,
         str(internship.get("description") or ""),
         " ".join(map(str, skills if isinstance(skills, list) else [])),
-        " ".join(map(str, (profile or {}).get("career_interests") or [])),
     ]).lower() + " "
 
     scores = {}

@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Apply - Northwind Labs (ApplyPilot AI Demo)</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">N</span>
+      <span>Northwind Labs<small>Simulated careers portal</small></span>
+    </div>
+    <div class="spacer"></div>
+    <a class="chip" href="index.html">All postings</a>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <div class="demo-banner">
+    <strong>Simulated application site.</strong> Nothing here is sent to a real employer. This page exists so the
+    ApplyPilot AI browser extension can be demonstrated against a real form.
+  </div>
+
+  <div class="job-head">
+    <h1 id="job_title">Internship</h1>
+    <div class="company" id="job_company">Loading job context...</div>
+    <div class="job-meta" id="job_meta"></div>
+    <p class="job-desc" id="job_desc"></p>
+    <p class="hint" id="backend_status">Contacting the ApplyPilot backend...</p>
+  </div>
+
+  <form id="application_form" novalidate>
+
+    <div class="section">
+      <div class="section-title"><span class="num">1</span> Personal Information</div>
+      <div class="grid">
+        <div class="field">
+          <label for="full_name">Full Name <span class="req">*</span></label>
+          <input type="text" id="full_name" name="full_name" placeholder="Jordan Rivera" autocomplete="name" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="email">Email Address <span class="req">*</span></label>
+          <input type="email" id="email" name="email" placeholder="you@example.edu" autocomplete="email" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="phone">Phone Number <span class="req">*</span></label>
+          <input type="tel" id="phone" name="phone" placeholder="+1 (305) 555-0142" autocomplete="tel" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="location">Location / City</label>
+          <input type="text" id="location" name="location" placeholder="Miami, FL" autocomplete="address-level2" />
+          <div class="error-text"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="num">2</span> Education</div>
+      <div class="grid">
+        <div class="field">
+          <label for="university">University <span class="req">*</span></label>
+          <input type="text" id="university" name="university" placeholder="University of Miami" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="degree">Degree <span class="req">*</span></label>
+          <select id="degree" name="degree">
+            <option value="">Select your degree</option>
+            <option value="Bachelor of Science">Bachelor of Science</option>
+            <option value="Bachelor of Arts">Bachelor of Arts</option>
+            <option value="Master of Science">Master of Science</option>
+            <option value="Doctorate">Doctorate</option>
+            <option value="Other">Other</option>
+          </select>
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="major">Major / Field of Study <span class="req">*</span></label>
+          <input type="text" id="major" name="major" placeholder="Data Science" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="gpa">GPA</label>
+          <input type="text" id="gpa" name="gpa" placeholder="3.85" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="graduation_date">Expected Graduation Date</label>
+          <input type="text" id="graduation_date" name="graduation_date" placeholder="MM/YYYY" />
+          <div class="error-text"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="num">3</span> Professional Links</div>
+      <div class="grid">
+        <div class="field">
+          <label for="linkedin">LinkedIn Profile</label>
+          <input type="url" id="linkedin" name="linkedin" placeholder="https://linkedin.com/in/your-profile" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field">
+          <label for="github">GitHub Profile</label>
+          <input type="url" id="github" name="github" placeholder="https://github.com/your-handle" />
+          <div class="error-text"></div>
+        </div>
+        <div class="field full">
+          <label for="portfolio">Portfolio / Personal Website</label>
+          <input type="url" id="portfolio" name="portfolio" placeholder="https://your-portfolio.dev" />
+          <div class="error-text"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="num">4</span> Skills and Experience</div>
+      <div class="field">
+        <label for="skills">Technical Skills</label>
+        <span class="hint">List your technical skills (comma separated)</span>
+        <textarea id="skills" name="skills" placeholder="Python, SQL, Machine Learning, Pandas, scikit-learn"></textarea>
+        <div class="error-text"></div>
+      </div>
+      <div class="field" style="margin-top:16px">
+        <label for="work_experience">Work Experience</label>
+        <span class="hint">Describe your most relevant work experience</span>
+        <textarea id="work_experience" name="work_experience" placeholder="Describe your most relevant work experience, including what you built and the impact it had."></textarea>
+        <div class="error-text"></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="num">5</span> Resume</div>
+      <div class="field">
+        <label for="resume">Upload Your Resume</label>
+        <span class="hint">PDF or DOCX. ApplyPilot will not upload this for you - you attach it manually.</span>
+        <input type="file" id="resume" name="resume" accept=".pdf,.doc,.docx" />
+        <div class="error-text"></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="num">6</span> Application Questions</div>
+
+      <div class="field">
+        <label for="question_interest">Why are you interested in this internship? <span class="req">*</span></label>
+        <textarea id="question_interest" name="question_interest" placeholder="Tell us why this role interests you."></textarea>
+        <div class="error-text"></div>
+      </div>
+
+      <div class="field" style="margin-top:16px">
+        <label for="question_project">Describe a relevant technical project you've worked on.</label>
+        <textarea id="question_project" name="question_project" placeholder="Describe a relevant technical project you've worked on."></textarea>
+        <div class="error-text"></div>
+      </div>
+
+      <div class="field" style="margin-top:16px">
+        <label for="question_strength">What makes you a strong candidate for this role?</label>
+        <textarea id="question_strength" name="question_strength" placeholder="What makes you a strong candidate for this role?"></textarea>
+        <div class="error-text"></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title"><span class="num">7</span> Voluntary Self-Identification</div>
+      <div class="self-identify">
+        <div class="note">
+          These questions are voluntary and are never answered by ApplyPilot. Please complete them yourself - the
+          assistant deliberately leaves them blank.
+        </div>
+        <div class="grid">
+          <div class="field">
+            <label for="work_authorization">Are you legally authorized to work in the United States?</label>
+            <select id="work_authorization" name="work_authorization">
+              <option value="">Select an option</option>
+              <option value="Yes">Yes</option>
+              <option value="No">No</option>
+            </select>
+            <div class="error-text"></div>
+          </div>
+          <div class="field">
+            <label for="sponsorship">Will you now or in the future require visa sponsorship?</label>
+            <select id="sponsorship" name="sponsorship">
+              <option value="">Select an option</option>
+              <option value="Yes">Yes</option>
+              <option value="No">No</option>
+            </select>
+            <div class="error-text"></div>
+          </div>
+          <div class="field full">
+            <label for="demographic">Do you wish to provide demographic information (voluntary)?</label>
+            <select id="demographic" name="demographic">
+              <option value="">Select an option</option>
+              <option value="Yes">Yes</option>
+              <option value="No">No</option>
+              <option value="Prefer not to say">Prefer not to say</option>
+            </select>
+            <div class="error-text"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="submit-row">
+      <button type="submit" class="btn" id="submit_application">Submit Application</button>
+      <span class="progress-note" id="missing_summary"></span>
+    </div>
+  </form>
+
+  <div class="confirm" id="confirmation" hidden>
+    <h2>Application received</h2>
+    <p>Your application for <strong class="confirm-role">the role</strong> has been recorded.</p>
+    <p>Confirmation reference: <span class="ref">AP-2026-0000</span></p>
+    <p id="sync_note" class="hint"></p>
+    <p class="hint">Remember: the ApplyPilot extension never submits applications for you. You pressed the button.</p>
+  </div>
+
+</div>
+
+<div class="ext-hint">
+  <button class="close" type="button" aria-label="Dismiss">&times;</button>
+  <strong>Try the floating assistant</strong>
+  Load the ApplyPilot AI extension from chrome://extensions, then open it on this page to detect and fill fields.
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

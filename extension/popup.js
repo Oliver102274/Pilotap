@@ -1,6 +1,10 @@
 'use strict';
+const B = globalThis.ApplyPilotBoards;
 const statusEl = document.getElementById('status');
+const pageEl = document.getElementById('page');
+const countEl = document.getElementById('count');
 const backend = document.getElementById('backend');
+
 async function connection() {
   statusEl.textContent = 'Checking backend…';
   try {
@@ -10,6 +14,44 @@ async function connection() {
   } catch(e) { statusEl.textContent = 'Backend unavailable: '+e.message; }
 }
 async function currentTab() { return (await chrome.tabs.query({active:true,currentWindow:true}))[0]; }
+
+async function tabUrl(tab) {
+  if (tab.url) return tab.url;
+  // activeTab normally exposes the active tab's URL; ask the page itself if not.
+  try {
+    const [result] = await chrome.scripting.executeScript({target:{tabId:tab.id},func:() => location.href});
+    return result && result.result;
+  } catch (e) { return ''; }
+}
+
+function describe(url) {
+  if (!url) return {kind:'unknown', label:'This tab’s URL is not visible to the extension'};
+  const ctx = B.context(url);
+  if (ctx.kind === 'none') return {kind:'none', label:'Not an allowlisted page'};
+  return ctx;
+}
+
+async function activateOnTab(tab) {
+  // The assistant is only injected on pages the allowlist permits.
+  const known = describe(await tabUrl(tab));
+  if (known.kind === 'none') { statusEl.textContent = 'This page is not on the ApplyPilot allowlist (local demo, ENFOS, DoorDash USA, Notion).'; return; }
+  if (known.kind === 'unknown') { statusEl.textContent = 'Chrome did not expose this tab’s URL. Reload the page and try again.'; return; }
+  let injected = false;
+  try { await chrome.tabs.sendMessage(tab.id,{type:'GET_FIELD_COUNT'}); }
+  catch (e) {
+    try {
+      await chrome.scripting.executeScript({target:{tabId:tab.id},files:['boards.js','detector.js','content.js']});
+      injected = true;
+    } catch (err) { statusEl.textContent = 'Could not start the assistant here: '+err.message; return; }
+  }
+  try {
+    const r = await chrome.tabs.sendMessage(tab.id,{type:'OPEN_ASSISTANT'});
+    countEl.textContent = 'Detected fields: '+r.count;
+    pageEl.textContent = 'Page: '+known.label+(injected ? ' (assistant activated)' : ' (assistant already active)');
+    statusEl.textContent = 'Assistant activated. Review every value, then submit the application yourself.';
+  } catch (e) { statusEl.textContent = 'The assistant could not open on this page: '+e.message; }
+}
+
 document.getElementById('save').addEventListener('click',async () => {
   try {
     const url = new URL(backend.value);
@@ -20,12 +62,19 @@ document.getElementById('save').addEventListener('click',async () => {
 document.getElementById('open').addEventListener('click',async () => {
   try {
     const tab = await currentTab();
-    const r = await chrome.tabs.sendMessage(tab.id,{type:'OPEN_ASSISTANT'});
-    document.getElementById('count').textContent = 'Detected fields: '+r.count;
-  } catch(e) { statusEl.textContent = 'Open the demo application at http://127.0.0.1:8080/apply.html, then reload it. Login pages are excluded.'; }
+    if (!tab) { statusEl.textContent = 'No active tab found.'; return; }
+    await activateOnTab(tab);
+  } catch(e) { statusEl.textContent = e.message; }
 });
 (async () => {
   const settings = await chrome.storage.local.get({backendUrl:'http://127.0.0.1:8000'}); backend.value = settings.backendUrl;
   await connection();
-  try { const tab = await currentTab(); const r = await chrome.tabs.sendMessage(tab.id,{type:'GET_FIELD_COUNT'}); document.getElementById('count').textContent = 'Detected fields: '+r.count; } catch(e) { document.getElementById('count').textContent = 'Detected fields: open the local demo'; }
+  try {
+    const tab = await currentTab();
+    if (!tab) { countEl.textContent = 'Detected fields: —'; return; }
+    const known = describe(tab.url);
+    pageEl.textContent = 'Page: '+(known.kind === 'none' ? 'not allowlisted' : known.label);
+    const r = await chrome.tabs.sendMessage(tab.id,{type:'GET_FIELD_COUNT'});
+    countEl.textContent = 'Detected fields: '+r.count;
+  } catch(e) { countEl.textContent = 'Detected fields: open the local demo or an allowlisted job page'; }
 })();

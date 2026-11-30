@@ -31,8 +31,9 @@ console.log('Protected: existing email preserved; password/SSN excluded; file up
 console.log('Manual-only (12): '+manualLabels.join('; '));
 console.log('Profile mappings: full_name, email, university correct. Native autofill: 13 fields; 13 input + 13 change events.');
 console.log('Label association, wrapping label, ARIA, attributes, sibling fallback and select matching: PASS.');
-if(fs.existsSync('demo/apply.html')) {
- const html = fs.readFileSync('demo/apply.html','utf8');
+const demoPage = new URL('../../demo/apply.html', import.meta.url);
+if(fs.existsSync(demoPage)) {
+ const html = fs.readFileSync(demoPage,'utf8');
  const real = new JSDOM(html,{url:'http://127.0.0.1:8080/apply.html'});
  const actual = D.applyProfile(D.detectFields(real.window.document),profile);
  for(const category of new Set(expected)) assert(actual.some(f=>f.category===category),'Real demo missing '+category);

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Careers - Northwind Labs (ApplyPilot AI Demo)</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">N</span>
+      <span>Northwind Labs<small>Simulated careers portal</small></span>
+    </div>
+    <div class="spacer"></div>
+    <a class="chip" href="http://127.0.0.1:5173">Open ApplyPilot Dashboard</a>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <div class="demo-banner">
+    <strong>Simulated careers portal.</strong> These postings are demonstration data used by the ApplyPilot AI
+    hackathon demo. Nothing here leads to a real employer.
+  </div>
+
+  <h1 style="letter-spacing:-0.02em;margin:0 0 4px">Internship openings</h1>
+  <p class="hint" id="list_status">Loading postings from the ApplyPilot discovery agent...</p>
+
+  <div id="job_list" style="margin-top:22px"></div>
+
+  <div class="section" style="margin-top:26px">
+    <div class="section-title">How the demo works</div>
+    <ol style="color:var(--text-dim);font-size:14px;line-height:1.9;margin:0;padding-left:20px">
+      <li>In the ApplyPilot dashboard, load the demo student profile and press <strong>Search Now</strong>.</li>
+      <li>Open a top-ranked posting and generate a tailored resume in Resume Studio.</li>
+      <li>Click a posting below to open the real application form.</li>
+      <li>Activate the floating ApplyPilot assistant - it detects fields and fills the verified profile values.</li>
+      <li>Ask for a suggested answer on the open-ended questions, review it, and insert it.</li>
+      <li>Complete the voluntary self-identification questions yourself, then press <strong>Submit Application</strong>.</li>
+      <li>Return to the dashboard - your progress updates from 0 to 1 of 5.</li>
+    </ol>
+  </div>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -2,12 +2,17 @@
   'use strict';
   // Never auto-submit: no submit-button activation, form submission, CAPTCHA, or authentication automation exists here.
   // Page labels are untrusted data: render them as text only, never as HTML or executable instructions.
-  if (document.getElementById('applypilot-root') || /(?:^|\/)(?:login|signin|sign-in|auth|signup)(?:\/|\.|$)/i.test(location.pathname) || document.querySelector('input[type=password]')) return;
+  const B = globalThis.ApplyPilotBoards;
   const D = globalThis.ApplyPilotDetector;
+  const ctx = B ? B.context(location.href) : {kind: 'none'};
+  if (ctx.kind === 'none') return;                       // only the local demo and allowlisted employer boards
+  if (/(?:^|\/)(?:login|signin|sign-in|auth|signup)(?:\/|\.|$)/i.test(location.pathname)) return;
+  if (document.querySelector('input[type=password]')) return;
+
   let active = false, profile = null, fields = [], guidance = 'Activate to load your verified profile. Nothing is filled automatically.';
   const drafts = new Map();
   const host = document.createElement('div'); host.id = 'applypilot-root'; document.documentElement.append(host);
-  const shadow = host.attachShadow({mode:'closed'});
+  const shadow = host.attachShadow({mode: 'closed'});
   const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = chrome.runtime.getURL('assistant.css'); shadow.append(style);
   const bubble = document.createElement('button'); bubble.className = 'bubble'; bubble.textContent = '✦ ApplyPilot'; shadow.append(bubble);
   const panel = document.createElement('aside'); panel.className = 'panel'; panel.hidden = true; shadow.append(panel);
@@ -22,6 +27,7 @@
     fields = D.detectFields(document,document);
     if (profile) D.applyProfile(fields,profile);
     chrome.runtime.sendMessage({type:'FIELDS_DETECTED',count:fields.length}).catch(() => {});
+    return fields;
   }
   function highlight(f, filled = false) {
     f.el.classList.add(f.sensitive ? 'ap-manual' : filled ? 'ap-filled' : 'ap-focus');
@@ -34,27 +40,36 @@
   function clear() { document.querySelectorAll('.ap-focus,.ap-filled,.ap-manual').forEach(e => e.classList.remove('ap-focus','ap-filled','ap-manual')); document.querySelectorAll('[data-ap-badge]').forEach(e => e.remove()); }
   async function activate() {
     active = true; render();
-    try { profile = await api('/api/ext/profile'); scan(); guidance = 'Profile loaded. Review the proposed values, then choose Fill. Existing values are protected.'; }
-    catch (e) { guidance = e.message + '. Start the local backend and retry activation.'; }
+    try {
+      profile = await api('/api/ext/profile'); scan();
+      guidance = ctx.kind === 'board'
+        ? ctx.label + ' application detected. Profile loaded — review every proposed value, then choose Fill.'
+        : 'Profile loaded. Review the proposed values, then choose Fill. Existing values are protected.';
+    } catch (e) { guidance = e.message + '. Start the local backend and retry activation.'; }
     render();
   }
   function fill() {
     if (!active || !profile) return;
-    scan(); let count = 0, skipped = 0;
+    scan(); let count = 0, skipped = 0, manual = 0;
     for (const f of fields) {
       if (f.hasValue) { skipped++; continue; }
-      if (f.fillable && !f.sensitive && D.setNativeValue(f.el,f.suggested_value)) { highlight(f,true); count++; }
-      else if (f.sensitive) highlight(f);
+      if (f.sensitive || f.custom) { manual++; highlight(f); continue; }
+      if (f.fillable && D.setNativeValue(f.el, f.suggested_value)) { highlight(f, true); count++; }
     }
-    scan(); guidance = `Filled ${count} fields. Skipped ${skipped} existing values — confirm those manually. Review every entry before submitting yourself.`; render();
+    scan();
+    guidance = `Filled ${count} fields. Skipped ${skipped} existing values and left ${manual} dropdown or sensitive fields for you. Review every entry before submitting yourself.`;
+    render();
   }
   async function suggest(f) {
     if (!active || !profile || f.sensitive) return;
     guidance = 'Drafting from your profile and job context…'; render();
     try {
-      const source = new URL(location.href).searchParams.get('source_id');
-      const context = source ? await api('/api/ext/job-context?source_id='+encodeURIComponent(source)) : {};
-      const result = await api('/api/ext/answer',{question:f.label,job_description:context.description || '',profile});
+      const source = new URL(location.href).searchParams.get('source_id') || ctx.sourceId;
+      let description = '';
+      if (source) {
+        try { description = (await api('/api/ext/job-context?source_id='+encodeURIComponent(source))).description || ''; } catch (e) { description = ''; }
+      }
+      const result = await api('/api/ext/answer',{question:f.label,job_description:description,profile});
       drafts.set(f.el,{answer:String(result.answer || ''),source:String(result.source || 'unknown')});
       guidance = 'Draft ready — review its accuracy, edit, then explicitly insert.';
     } catch(e) { guidance = e.message; }
@@ -79,6 +94,7 @@
     const body = node('div','',panel,'body');
     const p = D.progress(fields);
     node('p',active ? '● Assistant active' : '○ Assistant inactive',body,'status');
+    node('p',ctx.kind === 'board' ? ctx.label : 'Local demo application',body,'board');
     node('p',`${fields.length} detected · ${p.filled}/${p.total} supported fields filled · ${p.percent}%`,body);
     const progress = node('progress','',body); progress.max = 100; progress.value = p.percent;
     button(profile ? 'Refresh profile & rescan' : 'Activate assistant',body,activate);
@@ -89,8 +105,8 @@
     for (const f of fields) {
       const row = node('article','',body,'field'); node('strong',f.label+(f.required ? ' *' : ''),row);
       node('small',`${f.type} · ${f.category}`,row);
-      node('p',f.reason || (f.fillable ? 'Ready to fill' : f.category === 'resume' ? 'Manual upload only' : 'No profile value / manual review'),row,f.sensitive ? 'amber' : '');
-      if (f.suggested_value) node('p','Proposed: '+f.suggested_value,row,'value');
+      node('p',f.reason || (f.fillable ? 'Ready to fill' : 'Manual review'),row,f.sensitive ? 'amber' : '');
+      if (f.suggested_value && !f.sensitive) node('p','Proposed: '+f.suggested_value,row,'value');
       row.addEventListener('mouseenter',() => highlight(f)); row.addEventListener('mouseleave',() => f.el.classList.remove('ap-focus'));
       button('Highlight',row,() => {highlight(f);f.el.scrollIntoView({behavior:'smooth',block:'center'});});
       if (f.category === 'resume') resume(row);
@@ -125,7 +141,27 @@
   function open() {panel.hidden = false;bubble.hidden = true;scan();render();}
   bubble.addEventListener('click',() => {if (bubble.dataset.dragged) {delete bubble.dataset.dragged;return;} open();}); drag(bubble,bubble);
   window.addEventListener('resize',() => {for (const el of [bubble,panel]) {if (el.hidden) continue;const r = el.getBoundingClientRect();el.style.left = Math.max(0,Math.min(r.left,innerWidth-el.offsetWidth))+'px';el.style.top = Math.max(0,Math.min(r.top,innerHeight-el.offsetHeight))+'px';el.style.right = 'auto';el.style.bottom = 'auto';}});
-  chrome.runtime.onMessage.addListener((m,_s,reply) => {if (m.type === 'OPEN_ASSISTANT') {open();activate();reply({count:fields.length});} else if (m.type === 'GET_FIELD_COUNT') {scan();reply({count:fields.length});}});
+  chrome.runtime.onMessage.addListener((m,_s,reply) => {
+    if (m.type === 'OPEN_ASSISTANT') {open();activate();reply({ok:true,count:fields.length,page:ctx.label});}
+    else if (m.type === 'GET_FIELD_COUNT') {scan();reply({ok:true,count:fields.length,page:ctx.label});}
+    else reply({ok:false});
+    return true;
+  });
   document.addEventListener('change',e => {if (panel.hidden || !fields.some(f => f.el === e.target)) return;scan();render();});
-  scan();render();
+
+  // Employer forms render late and asynchronously (React/Remix hydration, Ashby
+  // SPA), so keep watching for new controls instead of a single pass.
+  let lastSignature = '';
+  const signature = list => list.map(f => f.id + ':' + f.label).join('|');
+  let timer = null;
+  const observer = new MutationObserver(() => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      const list = scan();
+      const next = signature(list);
+      if (next !== lastSignature) { lastSignature = next; if (!panel.hidden) render(); }
+    }, 600);
+  });
+  observer.observe(document.documentElement, {childList: true, subtree: true});
+  scan(); render();
 })();

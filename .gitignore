@@ -8,6 +8,8 @@ frontend/dist/
 backend/.venv/
 extension/dist/
 demo/dist/
+backend/app/generated_resumes/
+backend/app/_resume_check.py
 .mel-images/
 .DS_Store
 Thumbs.db

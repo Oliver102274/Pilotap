@@ -1,0 +1,7 @@
+#applypilot-root { position:fixed; z-index:2147483646; top:0; left:0; width:0; height:0; }
+.ap-focus { outline:3px solid #7764ff !important; outline-offset:4px !important; animation:ap-pulse 1.2s ease-in-out infinite !important; }
+.ap-filled { outline:3px solid #18a66d !important; outline-offset:3px !important; }
+.ap-manual { outline:3px solid #e6a32e !important; outline-offset:3px !important; }
+.ap-check { position:absolute; z-index:2147483645; background:#087a4d; color:white; width:19px; height:19px; border-radius:50%; text-align:center; font:bold 13px/19px system-ui; pointer-events:none; }
+@keyframes ap-pulse { 50% { outline-color:#53baff; outline-offset:6px; } }
+@media (prefers-reduced-motion:reduce) { .ap-focus { animation:none !important; } }

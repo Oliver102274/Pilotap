@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {createRequire} from 'node:module';
+import {JSDOM} from 'jsdom';
+const require = createRequire(import.meta.url);
+const D = require('../detector.js');
+const expected = ['full_name','email','phone','location','university','degree','major','gpa','graduation_date','github','linkedin','portfolio','skills','work_experience','resume','question','question'];
+const labels = ['Full Name','Email','Phone','Location','University','Degree','Major','GPA','Graduation Date','GitHub','LinkedIn','Portfolio','Technical Skills','Work Experience','Resume','Why are you interested in this internship?','Describe a relevant technical project'];
+const manualLabels = ['Are you authorized to work?','Will you require sponsorship?','Disability status','Gender','Race','Veteran status','Ethnicity','Citizenship','Security clearance','Willing to relocate','Background check','Salary expectations'];
+const markup = '<form>'+labels.map((label,i) => `<label for="random-${i}">${label}${i===0?' *':''}</label>`+(i===14?`<input id="random-${i}" type="file">`:i>=12?`<textarea id="random-${i}"></textarea>`:`<input id="random-${i}" ${i===1?'value="existing@example.com"':''}>`)).join('')+manualLabels.map((l,i)=>`<label>${l}<textarea id="manual-${i}"></textarea></label>`).join('')+'<input type="password" value="secret"><label>SSN<input value="never read"></label><button type="submit">Submit</button></form>';
+const profile = {full_name:'Jordan Rivera',email:'jordan@example.edu',phone:'555-0142',location:'Miami, FL',university:'University of Miami',degree:'Bachelor of Science',major:'Data Science',gpa:'3.85',graduation_date:'2027-05-15',github:'https://github.com/jordan',linkedin:'https://linkedin.com/in/jordan',portfolio:'https://example.com',skills_technical:['Python','SQL'],work_experience:[{role:'Intern',company:'Acme',description:'Built dashboards'}]};
+const dom = new JSDOM(markup), doc = dom.window.document;
+let fields = D.applyProfile(D.detectFields(doc),profile);
+assert.equal(fields.length,29);
+assert.deepEqual(fields.slice(0,17).map(f=>f.category),expected);
+assert.equal(fields[0].required,true);
+assert.equal(fields[1].hasValue,true); assert.equal(fields[1].fillable,false); assert.match(fields[1].reason,/Already filled/);
+for (const f of fields.slice(17)) {assert.equal(f.sensitive,true,f.label);assert.equal(f.manualOnly,true);assert.equal(f.fillable,false);assert.equal(f.suggested_value,'');assert.equal(D.setNativeValue(f.el,'Never'),false);}
+assert.equal(fields[0].suggested_value,profile.full_name);assert.equal(fields[1].suggested_value,profile.email);assert.equal(fields[4].suggested_value,profile.university);
+assert(!fields.some(f => /SSN|password/i.test(f.label)));
+let inputEvents=0,changeEvents=0;doc.addEventListener('input',()=>inputEvents++);doc.addEventListener('change',()=>changeEvents++);
+let filled=0;for(const f of fields) if(f.fillable && D.setNativeValue(f.el,f.suggested_value)) filled++;
+assert.equal(filled,13);assert.equal(inputEvents,13);assert.equal(changeEvents,13);
+assert.equal(D.setNativeValue(fields[0].el,'Overwrite'),false);assert.equal(fields[0].el.value,profile.full_name);assert.equal(fields[1].el.value,'existing@example.com');assert.equal(D.setNativeValue(fields[14].el,'file.pdf'),false);
+const labelsDoc = new JSDOM('<label>University<input></label><input aria-label="Email"><span id="t">Phone</span><input aria-labelledby="t"><input name="full_name"><h3>Location</h3><input><label for="odd&amp;id">Major</label><input id="odd&amp;id">').window.document;
+assert.deepEqual(D.detectFields(labelsDoc).map(f=>f.category),['university','email','phone','full_name','location','major']);
+const selectDoc = new JSDOM('<label>Degree<select><option value="">Choose</option><option value="bs">Bachelor of Science</option></select></label>').window.document;
+assert.equal(D.setNativeValue(selectDoc.querySelector('select'),'Bachelor of Science'),true);assert.equal(selectDoc.querySelector('select').value,'bs');
+console.log('Representative form: 29 fields detected; 17 expected categories correct.');
+console.log('Protected: existing email preserved; password/SSN excluded; file upload blocked.');
+console.log('Manual-only (12): '+manualLabels.join('; '));
+console.log('Profile mappings: full_name, email, university correct. Native autofill: 13 fields; 13 input + 13 change events.');
+console.log('Label association, wrapping label, ARIA, attributes, sibling fallback and select matching: PASS.');
+if(fs.existsSync('demo/apply.html')) {
+ const html = fs.readFileSync('demo/apply.html','utf8');
+ const real = new JSDOM(html,{url:'http://127.0.0.1:8080/apply.html'});
+ const actual = D.applyProfile(D.detectFields(real.window.document),profile);
+ for(const category of new Set(expected)) assert(actual.some(f=>f.category===category),'Real demo missing '+category);
+ const protectedFields = actual.filter(f=>f.sensitive);
+ assert.equal(protectedFields.length,3);
+ for(const f of protectedFields) { assert.equal(f.manualOnly,true); assert.equal(f.fillable,false); assert.equal(D.setNativeValue(f.el,'Yes'),false); }
+ console.log('Real demo manual-only: '+protectedFields.map(f=>f.label).join('; '));
+ let count=0; for(const f of actual) if(f.fillable && D.setNativeValue(f.el,f.suggested_value)) count++;
+ console.log(`Real demo: ${actual.length} fields detected; all ${new Set(expected).size} required category checks passed; ${count} fields autofilled.`);
+ console.log('Real demo categories: '+actual.map(f=>f.category).join(', '));
+} else console.log('Real demo: not available yet.');
+console.log('PASS: detection and autofill safeguards');

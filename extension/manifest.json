@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "ApplyPilot AI — Application Assistant",
+  "version": "0.1.0",
+  "description": "Floating AI career assistant that detects application fields, fills them from your verified profile, and drafts personalized answers.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1:8080/*", "http://localhost:8080/*", "http://127.0.0.1:8000/*", "http://localhost:8000/*"],
+  "web_accessible_resources": [{"resources": ["assistant.css"], "matches": ["http://127.0.0.1:8080/*", "http://localhost:8080/*"]}],
+  "action": {"default_popup": "popup.html"},
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [{"matches": ["http://127.0.0.1:8080/*", "http://localhost:8080/*"], "js": ["detector.js", "content.js"], "css": ["content.css"], "run_at": "document_idle"}]
+}
